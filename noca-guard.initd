@@ -1,0 +1,102 @@
+#!/sbin/openrc-run
+# Copyright (C) 2026 Quasimoto
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Blocks NOCA's ports from other machines. Settings: /etc/conf.d/noca-guard
+
+description="Block NOCA ports from other machines"
+description_reload="Apply changed settings without a gap in protection"
+extra_started_commands="reload"
+
+: "${NOCA_GUARD_PORTS:=8000-8002 8080}"
+: "${NOCA_GUARD_ALLOW_IFACES:=lo docker0}"
+
+depend() {
+	# Another firewall service may clear all rules when it starts.
+	after nftables iptables ip6tables firewall
+	before docker
+}
+
+# "a b" -> "a, b"
+_ports() (
+	set -f
+	list=
+	for port in $NOCA_GUARD_PORTS; do
+		case $port in
+			*[!0-9-]*|-*|*-) echo "invalid port: $port" >&2; exit 1 ;;
+		esac
+		list="${list:+$list, }$port"
+	done
+	[ -n "$list" ] || { echo "NOCA_GUARD_PORTS is empty" >&2; exit 1; }
+	echo "$list"
+)
+
+# "a b" -> "a", "b"
+_ifaces() (
+	set -f
+	list=
+	for iface in $NOCA_GUARD_ALLOW_IFACES; do
+		case $iface in
+			*[!A-Za-z0-9_.*-]*|'*') echo "invalid interface: $iface" >&2; exit 1 ;;
+		esac
+		list="${list:+$list, }\"$iface\""
+	done
+	[ -n "$list" ] || { echo "NOCA_GUARD_ALLOW_IFACES is empty" >&2; exit 1; }
+	echo "$list"
+)
+
+# The first two lines replace any existing copy. nft applies it all or not at all.
+_ruleset() {
+	local ports ifaces
+	ports=$(_ports) && ifaces=$(_ifaces) || return 1
+	cat <<-RULES
+	table inet noca_guard {}
+	delete table inet noca_guard
+	table inet noca_guard {
+		chain input {
+			type filter hook input priority -10; policy accept;
+			iifname != { $ifaces } tcp dport { $ports } drop
+		}
+	}
+	RULES
+}
+
+_load() {
+	local rules
+	rules=$(_ruleset) || return 1
+	printf '%s\n' "$rules" | nft -f -
+}
+
+start() {
+	ebegin "Blocking NOCA ports from other machines"
+	_load
+	eend $? "Could not load the noca_guard rules"
+}
+
+reload() {
+	ebegin "Reloading NOCA port rules"
+	_load
+	eend $? "Could not load the rules; the previous ones are still active"
+}
+
+stop() {
+	ebegin "Unblocking NOCA ports"
+	printf '%s\n' "table inet noca_guard {}" "delete table inet noca_guard" | nft -f -
+	eend $? "Could not remove the noca_guard rules"
+}
+
+# OpenRC only knows that start ran. Check that the rules are really there.
+status() {
+	if nft list table inet noca_guard >/dev/null 2>&1; then
+		einfo "status: started, rules are loaded"
+	elif [ "$(id -u)" != 0 ]; then
+		ewarn "run as root to check the rules"
+		return 4
+	elif service_started "$RC_SVCNAME"; then
+		eerror "status: started, but the rules are MISSING"
+		eerror "Another firewall may have cleared them. Run: rc-service $RC_SVCNAME restart"
+		return 32
+	else
+		einfo "status: stopped"
+		return 3
+	fi
+}

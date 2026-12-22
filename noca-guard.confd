@@ -1,0 +1,10 @@
+# Settings for /etc/init.d/noca-guard
+# Apply changes with: rc-service noca-guard reload
+
+# TCP ports to block, separated by spaces. Ranges are allowed.
+# 8000-8002 are NOCA's computer, browser and terminal services; 8080 is its gateway.
+#NOCA_GUARD_PORTS="8000-8002 8080"
+
+# Network interfaces that may still connect. Keep "lo": NOCA needs it.
+# Add "br-*" if your containers use custom Docker networks.
+#NOCA_GUARD_ALLOW_IFACES="lo docker0"
