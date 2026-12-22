@@ -33,8 +33,8 @@ This looks at the live firewall, not only at whether the service was started. Th
 with NOCA running, open `https://<this machine's address>:8000` from another device on
 your network. It should time out.
 
-Tested on Gentoo with OpenRC 0.64 and nftables 1.1.7. Starting at boot has not been
-confirmed with a real reboot yet, so run `status` after your first one.
+Tested on Gentoo with OpenRC 0.64 and nftables 1.1.7. Starting at boot was
+confirmed with a real reboot. Run `status` after your first one to check your own setup.
 
 ## Settings
 
